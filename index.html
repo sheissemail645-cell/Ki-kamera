@@ -187,7 +187,7 @@ let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;doRen
 function sharpen(c,x,y,w,h,a){
   const im=c.getImageData(x,y,w,h),s=im.data,o=new Uint8ClampedArray(s);
   for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){const p=(j*w+i)*4;
-    for(let k=0;k<3;k++){const q=p+k,bl=(s[q-4]+s[q+4]+s[q-w*4]+s[q+w*4]+4*s[q])/8;o[q]=s[q]+a*(s[q]-bl)}}
+    for(let k=0;k<3;k++){const q=p+k,bl=(s[q-4]+s[q+4]+s[q-w*4]+s[q+w*4]+4*s[q])/8,df=s[q]-bl;o[q]=s[q]+a*(Math.abs(df)<3?0:Math.max(-35,Math.min(35,df)))}}
   im.data.set(o);c.putImageData(im,x,y);
 }
 function doRender(){
@@ -199,7 +199,7 @@ function doRender(){
   c.save();c.translate(pad,pad);
   const f=`brightness(${S.b}%) contrast(${S.c}%) saturate(${S.s}%) ${LOOKS[S.look][1]}`;
   draw(c,W,H,crop.x,crop.y,crop.w,crop.h,f);
-  if(S.sharp>0||S.up)sharpen(c,pad,pad,W,H,S.sharp/100+(S.up?.5:0));
+  if(S.sharp>0||S.up)sharpen(c,pad,pad,W,H,S.sharp/100+(S.up?.3:0));
   if(S.vig>0){const g=c.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.75);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,`rgba(0,0,0,${S.vig/100})`);c.fillStyle=g;c.fillRect(0,0,W,H)}
   if(S.grain>0){const n=document.createElement('canvas');n.width=n.height=256;const x=n.getContext('2d'),d=x.createImageData(256,256);
     for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=S.grain*1.1}
@@ -251,13 +251,24 @@ function analyze(){
   const pc=p=>{let a=0;for(let i=0;i<256;i++){a+=hist[i];if(a>=n*p)return i}return 255};
   return{mean:L/n,sat:sat/n,warm:warm/n,lo:pc(.02),hi:pc(.98)};
 }
+// Unschärfe messen (0 = scharf, 1 = deutlich verschwommen) über die Varianz der Kanten
+function blurLevel(){
+  const w=Math.min(512,Math.round(crop.w)),h=Math.round(w*crop.h/crop.w),c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,crop.x,crop.y,crop.w,crop.h,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++)g[i]=.3*d[i*4]+.59*d[i*4+1]+.11*d[i*4+2];
+  let s=0,s2=0,n=0;
+  for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){const p=j*w+i,l=4*g[p]-g[p-1]-g[p+1]-g[p-w]-g[p+w];s+=l;s2+=l*l;n++}
+  const v=s2/n-(s/n)*(s/n);
+  return Math.max(0,Math.min(1,(220-v)/200));
+}
 function autoEnhance(){
   const a=analyze(),cl=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-  S.b=Math.round(cl(100*Math.pow(120/Math.max(a.mean,20),.6),88,125));
-  S.c=Math.round(cl(100*Math.pow(215/Math.max(a.hi-a.lo,60),.7),100,130));
-  S.s=a.sat<.25?125:a.sat<.4?115:a.sat<.55?107:100;
-  S.look=a.warm>25?2:a.warm<-15?1:a.sat<.12?5:4;
-  S.vig=28;S.grain=a.mean<80?0:6;S.sharp=55;S.up=1;
+  S.b=Math.round(cl(100*Math.pow(120/Math.max(a.mean,20),.4),92,115));
+  S.c=Math.round(cl(100*Math.pow(215/Math.max(a.hi-a.lo,60),.5),100,115));
+  S.s=a.sat<.25?112:a.sat<.4?106:100;
+  S.look=0;
+  const t=blurLevel();S.vig=0;S.grain=0;S.sharp=Math.round(18+62*t);S.up=crop.h<1400?1:0;
 }
 $('ai').onclick=()=>{
   const btn=$('ai');
