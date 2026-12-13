@@ -51,7 +51,7 @@ button{font:inherit;color:var(--fg);background:none;border:0;padding:10px 14px;b
     <div id="msg"><div id="msgt">Kamera nicht verfügbar.</div><button class="pill" id="cam">Kamera-App öffnen</button><button id="pick">Aus Galerie wählen</button></div>
   </div>
   <div class="bar" id="live"><button id="gal">Galerie</button><button class="shutter" id="shot" aria-label="Scannen"></button><button id="flip">Wechseln</button></div>
-  <div class="bar" id="sel" style="display:none"><button id="cancel">Abbrechen</button></div>
+  <div class="bar" id="sel" style="display:none"><button id="cancel">Abbrechen</button><button class="pill" id="ok">✓ Bestes Foto nehmen</button></div>
   <div id="edit">
     <div class="tabs"><button class="on" data-t="looks">Looks</button><button data-t="adjust">Anpassen</button><button data-t="fx">Effekte</button><button data-t="frames">Rahmen</button></div>
     <div class="pane" id="pane"></div>
@@ -64,8 +64,8 @@ button{font:inherit;color:var(--fg);background:none;border:0;padding:10px 14px;b
 const $=id=>document.getElementById(id);
 const vid=$('vid'),still=$('still'),out=$('out'),box=$('box'),hint=$('hint'),stage=$('stage');
 let stream=null,facing='environment',src=null,crop=null;
-const S={look:0,b:100,c:100,s:100,grain:0,vig:0,frame:'none'};
-const LOOKS=[['Original',''],['Cine','contrast(1.15) saturate(.85) hue-rotate(-10deg) sepia(.15)'],['Honey','sepia(.35) saturate(1.3) brightness(1.05)'],['Sienna','sepia(.5) contrast(1.1) saturate(.9)'],['Arc','hue-rotate(15deg) saturate(1.2) contrast(1.05) brightness(1.05)'],['Mono','grayscale(1) contrast(1.15)']];
+const S={look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,up:0,frame:'none'};
+const LOOKS=[['Original',''],['Cine','contrast(1.15) saturate(.85) hue-rotate(-10deg) sepia(.15)'],['Honey','sepia(.35) saturate(1.3) brightness(1.05)'],['Sienna','sepia(.5) contrast(1.1) saturate(.9)'],['Arc','hue-rotate(15deg) saturate(1.2) contrast(1.05) brightness(1.05)'],['Mono','grayscale(1) contrast(1.15)'],['Vivid','saturate(1.4) contrast(1.1)'],['Matte','contrast(.9) brightness(1.08) saturate(.85)'],['Noir','grayscale(1) contrast(1.4) brightness(.95)']];
 
 async function start(){
   try{
@@ -84,7 +84,7 @@ function mode(m){
   box.style.display='none';$('auto').style.display='none';
   document.querySelectorAll('.cand').forEach(e=>e.remove());
   hint.style.display=m==='edit'?'none':'block';
-  hint.textContent=m==='live'?'Die App sucht das beste Motiv. Tippen zum Scannen.':'Tippe auf einen gelben Vorschlag oder zieh selbst einen Rahmen.';
+  hint.textContent=m==='live'?'Die App sucht das beste Motiv. Tippen zum Scannen.':'Das beste Foto ist markiert. Übernehmen oder eigenen Rahmen ziehen.';
 }
 function setSrc(img,w,h){
   still.width=w;still.height=h;still.getContext('2d').drawImage(img,0,0,w,h);src=still;mode('sel');
@@ -92,10 +92,13 @@ function setSrc(img,w,h){
 }
 function content(el,nw,nh){const q=el.getBoundingClientRect(),s=stage.getBoundingClientRect(),sc=Math.min(q.width/nw,q.height/nh);return{x:q.left-s.left+(q.width-nw*sc)/2,y:q.top-s.top+(q.height-nh*sc)/2,sc}}
 function place(div,r,el,nw,nh){const c=content(el,nw,nh);Object.assign(div.style,{display:'block',left:c.x+r.x*c.sc+'px',top:c.y+r.y*c.sc+'px',width:r.w*c.sc+'px',height:r.h*c.sc+'px'})}
+let best=null;
 function showCands(list){
-  list.forEach((r,i)=>{const d=document.createElement('div');d.className='cand';d.innerHTML='<b>'+(i+1)+'</b>';place(d,r,still,still.width,still.height);
-    d.onclick=()=>{crop=r;openEdit()};stage.appendChild(d)});
+  best=list[0]||null;if(!best)return;
+  const d=document.createElement('div');d.className='cand';d.innerHTML='<b>Bestes Foto</b>';place(d,best,still,still.width,still.height);
+  d.onclick=()=>{crop=best;openEdit()};stage.appendChild(d);
 }
+$('ok').onclick=()=>{if(best){crop=best;openEdit()}};
 // Motiv-Suche: Detail, Farbe und Drittel-Regel bewerten
 function suggest(el,sw,sh){
   const k=Math.min(1,160/Math.max(sw,sh)),w=Math.round(sw*k),h=Math.round(sh*k);
@@ -112,10 +115,10 @@ function suggest(el,sw,sh){
   }
   const R=(T,x0,y0,x1,y1)=>T[y1*W1+x1]-T[y0*W1+x1]-T[y1*W1+x0]+T[y0*W1+x0];
   const gm=A[h*W1+w]/(w*h)+1e-6,cs=[];
-  for(const f of[.5,.65,.8,1]){
+  for(const f of[.4,.5,.6,.7,.8,.9,1]){
     const cw=Math.round(f*Math.min(w,h*.75)),ch=Math.round(cw*4/3);if(ch>h||cw<8)continue;
-    for(let a=0;a<=6;a++)for(let b=0;b<=6;b++){
-      const x0=Math.round((w-cw)*a/6),y0=Math.round((h-ch)*b/6),x1=x0+cw,y1=y0+ch;
+    for(let a=0;a<=8;a++)for(let b=0;b<=8;b++){
+      const x0=Math.round((w-cw)*a/8),y0=Math.round((h-ch)*b/8),x1=x0+cw,y1=y0+ch;
       const sum=R(A,x0,y0,x1,y1);if(sum<=0)continue;
       const mx=(R(X,x0,y0,x1,y1)/sum-x0)/cw,my=(R(Y,x0,y0,x1,y1)/sum-y0)/ch;
       let dd=9;for(const tx of[1/3,2/3])for(const ty of[1/3,2/3])dd=Math.min(dd,Math.hypot(mx-tx,my-ty));
@@ -173,14 +176,21 @@ stage.addEventListener('pointerup',()=>{
 
 // Editor
 function openEdit(){
-  Object.assign(S,{look:0,b:100,c:100,s:100,grain:0,vig:0,frame:'none'});
+  Object.assign(S,{look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,up:0,frame:'none'});
   mode('edit');tab('looks');render();
 }
 function draw(ctx,W,H,sx,sy,sw,sh,f){
-  ctx.filter=f;ctx.drawImage(src,sx,sy,sw,sh,0,0,W,H);ctx.filter='none';
+  ctx.imageSmoothingQuality='high';ctx.filter=f;ctx.drawImage(src,sx,sy,sw,sh,0,0,W,H);ctx.filter='none';
 }
-function render(){
-  const k=Math.min(1,1600/crop.h),W=Math.round(crop.w*k),H=Math.round(crop.h*k);
+let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;doRender()})}
+function sharpen(c,x,y,w,h,a){
+  const im=c.getImageData(x,y,w,h),s=im.data,o=new Uint8ClampedArray(s);
+  for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){const p=(j*w+i)*4;
+    for(let k=0;k<3;k++){const q=p+k,bl=(s[q-4]+s[q+4]+s[q-w*4]+s[q+w*4]+4*s[q])/8;o[q]=s[q]+a*(s[q]-bl)}}
+  im.data.set(o);c.putImageData(im,x,y);
+}
+function doRender(){
+  const k=S.up?Math.min(2,3000/crop.h):Math.min(1,1600/crop.h),W=Math.round(crop.w*k),H=Math.round(crop.h*k);
   const pad=S.frame==='none'?0:Math.round(W*.05),cap=S.frame==='none'?0:Math.round(W*.14);
   out.width=W+pad*2;out.height=H+pad+cap;
   const c=out.getContext('2d');
@@ -188,6 +198,7 @@ function render(){
   c.save();c.translate(pad,pad);
   const f=`brightness(${S.b}%) contrast(${S.c}%) saturate(${S.s}%) ${LOOKS[S.look][1]}`;
   draw(c,W,H,crop.x,crop.y,crop.w,crop.h,f);
+  if(S.sharp>0||S.up)sharpen(c,pad,pad,W,H,S.sharp/100+(S.up?.5:0));
   if(S.vig>0){const g=c.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.75);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,`rgba(0,0,0,${S.vig/100})`);c.fillStyle=g;c.fillRect(0,0,W,H)}
   if(S.grain>0){const n=document.createElement('canvas');n.width=n.height=256;const x=n.getContext('2d'),d=x.createImageData(256,256);
     for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=S.grain*1.1}
@@ -214,7 +225,7 @@ function tab(t){
   }else{
     pane.className='pane col';
     pane.innerHTML=t==='adjust'?slider('Helligkeit','b',60,140)+slider('Kontrast','c',60,140)+slider('Sättigung','s',0,200)
-      :t==='fx'?slider('Körnung','grain',0,100)+slider('Vignette','vig',0,100)
+      :t==='fx'?slider('Schärfe','sharp',0,100)+slider('Upscaling 2×','up',0,1)+slider('Körnung','grain',0,100)+slider('Vignette','vig',0,100)
       :`<div style="display:flex;gap:10px">${[['none','Ohne'],['white','Weiß'],['black','Schwarz']].map(f=>`<button class="${S.frame===f[0]?'pill':''}" data-f="${f[0]}">${f[1]}</button>`).join('')}</div>`;
     pane.querySelectorAll('input').forEach(i=>i.oninput=()=>{S[i.dataset.k]=+i.value;render()});
     pane.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.frame=b.dataset.f;tab('frames');render()});
@@ -223,10 +234,10 @@ function tab(t){
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 $('back').onclick=()=>mode(stream&&vid.videoWidth?'live':'live');
 $('save').onclick=()=>out.toBlob(async bl=>{
-  const file=new File([bl],'scene-'+Date.now()+'.png',{type:'image/png'});
+  const file=new File([bl],'scene-'+Date.now()+'.jpg',{type:'image/jpeg'});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}}catch(e){}
   const u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download=file.name;l.click();
-});
+},'image/jpeg',.95);
 // KI-Bearbeitung: Bild analysieren und Look, Licht, Farbe und Vignette automatisch wählen
 let prevS=null;
 function analyze(){
@@ -245,7 +256,7 @@ function autoEnhance(){
   S.c=Math.round(cl(100*Math.pow(215/Math.max(a.hi-a.lo,60),.7),100,130));
   S.s=a.sat<.25?125:a.sat<.4?115:a.sat<.55?107:100;
   S.look=a.warm>25?2:a.warm<-15?1:a.sat<.12?5:4;
-  S.vig=28;S.grain=a.mean<80?0:6;
+  S.vig=28;S.grain=a.mean<80?0:6;S.sharp=55;S.up=1;
 }
 $('ai').onclick=()=>{
   const btn=$('ai');
