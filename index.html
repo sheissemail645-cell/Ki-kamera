@@ -35,7 +35,7 @@ button{font:inherit;color:var(--fg);background:none;border:0;padding:10px 14px;b
 .look.on canvas{border-color:var(--acc)}.look.on{color:var(--fg)}
 .sl{flex:1 0 100%;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--mut)}
 .sl span{width:76px}.sl input{flex:1;accent-color:var(--acc)}
-.pane.col{flex-direction:column;align-items:stretch;gap:6px;justify-content:center}
+.pane.col{flex-direction:column;align-items:stretch;gap:6px;justify-content:flex-start;overflow-y:auto}
 #auto{position:absolute;display:none;border:2px dashed var(--acc);pointer-events:none;transition:all .35s}.cand{position:absolute;border:2px solid var(--acc);border-radius:2px}.cand b{position:absolute;top:-2px;left:-2px;background:var(--acc);color:#000;font-size:12px;padding:2px 7px}
 .top{display:flex;justify-content:space-between;padding:8px 12px;background:var(--panel)}
 </style>
@@ -64,7 +64,7 @@ button{font:inherit;color:var(--fg);background:none;border:0;padding:10px 14px;b
 const $=id=>document.getElementById(id);
 const vid=$('vid'),still=$('still'),out=$('out'),box=$('box'),hint=$('hint'),stage=$('stage');
 let stream=null,facing='environment',src=null,crop=null;
-const S={look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,up:0,frame:'none'};
+const S={look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,clar:0,up:0,frame:'none'};
 const LOOKS=[['Original',''],['Cine','contrast(1.15) saturate(.85) hue-rotate(-10deg) sepia(.15)'],['Honey','sepia(.35) saturate(1.3) brightness(1.05)'],['Sienna','sepia(.5) contrast(1.1) saturate(.9)'],['Arc','hue-rotate(15deg) saturate(1.2) contrast(1.05) brightness(1.05)'],['Mono','grayscale(1) contrast(1.15)'],['Vivid','saturate(1.4) contrast(1.1)'],['Matte','contrast(.9) brightness(1.08) saturate(.85)'],['Noir','grayscale(1) contrast(1.4) brightness(.95)']];
 
 async function start(){
@@ -104,12 +104,13 @@ function suggest(el,sw,sh){
   const k=Math.min(1,160/Math.max(sw,sh)),w=Math.round(sw*k),h=Math.round(sh*k);
   const c=document.createElement('canvas');c.width=w;c.height=h;
   const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,0,0,w,h);
-  const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);
-  for(let i=0;i<w*h;i++)g[i]=.3*d[i*4]+.59*d[i*4+1]+.11*d[i*4+2];
+  const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);let mr=0,mg=0,mb=0;
+  for(let i=0;i<w*h;i++){g[i]=.3*d[i*4]+.59*d[i*4+1]+.11*d[i*4+2];mr+=d[i*4];mg+=d[i*4+1];mb+=d[i*4+2]}
+  mr/=w*h;mg/=w*h;mb/=w*h;
   const W1=w+1,A=new Float64Array(W1*(h+1)),X=new Float64Array(W1*(h+1)),Y=new Float64Array(W1*(h+1));
   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
     const p=j*w+i,e=(i<w-1?Math.abs(g[p]-g[p+1]):0)+(j<h-1?Math.abs(g[p]-g[p+w]):0);
-    const s=e+.4*(Math.max(d[p*4],d[p*4+1],d[p*4+2])-Math.min(d[p*4],d[p*4+1],d[p*4+2]));
+    const s=e+.4*(Math.max(d[p*4],d[p*4+1],d[p*4+2])-Math.min(d[p*4],d[p*4+1],d[p*4+2]))+.25*(Math.abs(d[p*4]-mr)+Math.abs(d[p*4+1]-mg)+Math.abs(d[p*4+2]-mb))/3;
     const q=(j+1)*W1+i+1,u=j*W1+i+1,l=(j+1)*W1+i,t=j*W1+i;
     A[q]=s+A[u]+A[l]-A[t];X[q]=s*i+X[u]+X[l]-X[t];Y[q]=s*j+Y[u]+Y[l]-Y[t];
   }
@@ -122,7 +123,8 @@ function suggest(el,sw,sh){
       const sum=R(A,x0,y0,x1,y1);if(sum<=0)continue;
       const mx=(R(X,x0,y0,x1,y1)/sum-x0)/cw,my=(R(Y,x0,y0,x1,y1)/sum-y0)/ch;
       let dd=9;for(const tx of[1/3,2/3])for(const ty of[1/3,2/3])dd=Math.min(dd,Math.hypot(mx-tx,my-ty));
-      const sc=(sum/(cw*ch)/gm)*Math.pow(cw*ch/(w*h),.25)*(1+.3*(1-Math.min(1,dd/.4)));
+      const bx=Math.max(1,Math.round(cw*.1)),by=Math.max(1,Math.round(ch*.1)),inner=R(A,x0+bx,y0+by,x1-bx,y1-by),share=1-((cw-2*bx)*(ch-2*by))/(cw*ch),rel=((sum-inner)/sum)/share;
+      const sc=(sum/(cw*ch)/gm)*Math.pow(cw*ch/(w*h),.25)*Math.sqrt(sum/A[h*W1+w])*(1+.3*(1-Math.min(1,dd/.4)))/(1+.4*Math.max(0,rel-1));
       cs.push({x:x0,y:y0,w:cw,h:ch,sc});
     }
   }
@@ -177,7 +179,7 @@ stage.addEventListener('pointerup',()=>{
 
 // Editor
 function openEdit(){
-  Object.assign(S,{look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,up:0,frame:'none'});
+  Object.assign(S,{look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,clar:0,up:0,frame:'none'});
   mode('edit');tab('looks');render();
 }
 function draw(ctx,W,H,sx,sy,sw,sh,f){
@@ -200,6 +202,7 @@ function doRender(){
   const f=`brightness(${S.b}%) contrast(${S.c}%) saturate(${S.s}%) ${LOOKS[S.look][1]}`;
   draw(c,W,H,crop.x,crop.y,crop.w,crop.h,f);
   if(S.sharp>0||S.up)sharpen(c,pad,pad,W,H,S.sharp/100+(S.up?.3:0));
+  if(S.clar>0)clarity(c,pad,pad,W,H,S.clar/100*.8);
   if(S.vig>0){const g=c.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.75);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,`rgba(0,0,0,${S.vig/100})`);c.fillStyle=g;c.fillRect(0,0,W,H)}
   if(S.grain>0){const n=document.createElement('canvas');n.width=n.height=256;const x=n.getContext('2d'),d=x.createImageData(256,256);
     for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=S.grain*1.1}
@@ -226,7 +229,7 @@ function tab(t){
   }else{
     pane.className='pane col';
     pane.innerHTML=t==='adjust'?slider('Helligkeit','b',60,140)+slider('Kontrast','c',60,140)+slider('Sättigung','s',0,200)
-      :t==='fx'?slider('Schärfe','sharp',0,100)+slider('Upscaling 2×','up',0,1)+slider('Körnung','grain',0,100)+slider('Vignette','vig',0,100)
+      :t==='fx'?slider('Klarheit','clar',0,100)+slider('Schärfe','sharp',0,100)+slider('Upscaling 2×','up',0,1)+slider('Körnung','grain',0,100)+slider('Vignette','vig',0,100)
       :`<div style="display:flex;gap:10px">${[['none','Ohne'],['white','Weiß'],['black','Schwarz']].map(f=>`<button class="${S.frame===f[0]?'pill':''}" data-f="${f[0]}">${f[1]}</button>`).join('')}</div>`;
     pane.querySelectorAll('input').forEach(i=>i.oninput=()=>{S[i.dataset.k]=+i.value;render()});
     pane.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.frame=b.dataset.f;tab('frames');render()});
@@ -264,11 +267,11 @@ function blurLevel(){
 }
 function autoEnhance(){
   const a=analyze(),cl=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-  S.b=Math.round(cl(100*Math.pow(120/Math.max(a.mean,20),.4),92,115));
-  S.c=Math.round(cl(100*Math.pow(215/Math.max(a.hi-a.lo,60),.5),100,115));
-  S.s=a.sat<.25?112:a.sat<.4?106:100;
+  S.b=Math.round(cl(100*Math.pow(120/Math.max(a.mean,20),.5),90,120));
+  S.c=Math.round(cl(100*Math.pow(215/Math.max(a.hi-a.lo,60),.6),100,125));
+  S.s=a.sat<.25?125:a.sat<.4?116:108;
   S.look=0;
-  const t=blurLevel();S.vig=0;S.grain=0;S.sharp=Math.round(18+62*t);S.up=crop.h<1400?1:0;
+  const t=blurLevel();S.vig=16;S.grain=0;S.clar=50;S.sharp=30;S.up=0;
 }
 $('ai').onclick=()=>{
   const btn=$('ai');
@@ -311,6 +314,56 @@ async function nightShot(){
   x.putImageData(o,0,0);nightFlag=true;busy=false;setSrc(c,w,h);
 }
 const _oe2=openEdit;openEdit=function(){_oe2();if(nightFlag){S.look=1;S.sharp=35;S.vig=22;S.s=112;render();tab('looks')}};
+// Echtes Schärfen: Richardson-Lucy-Entfaltung mit geschätzter Unschärfe, nur auf der Helligkeit
+function gauss(a,dst,tmp,w,h,k){
+  const r=(k.length-1)>>1;
+  for(let j=0;j<h;j++){const o=j*w;for(let i=0;i<w;i++){let s=0;for(let t=-r;t<=r;t++){let x=i+t;x=x<0?0:x>=w?w-1:x;s+=a[o+x]*k[t+r]}tmp[o+i]=s}}
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){let s=0;for(let t=-r;t<=r;t++){let y=j+t;y=y<0?0:y>=h?h-1:y;s+=tmp[y*w+i]*k[t+r]}dst[j*w+i]=s}
+}
+function deblur(t){
+  const sc=Math.min(crop.h<1400?2:1,2000/Math.max(crop.w,crop.h)),W=Math.round(crop.w*sc),H=Math.round(crop.h*sc);
+  const c=document.createElement('canvas');c.width=W;c.height=H;
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';
+  x.drawImage(src,crop.x,crop.y,crop.w,crop.h,0,0,W,H);
+  const im=x.getImageData(0,0,W,H),d=im.data,n=W*H,Y=new Float32Array(n);
+  for(let i=0;i<n;i++)Y[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2]+1;
+  const sg=Math.min(3,(.8+1.4*t)*(sc>1.2?1.5:1)),r=Math.min(7,Math.ceil(sg*2.5)),k=new Float32Array(2*r+1);
+  let ks=0;for(let i=0;i<k.length;i++){k[i]=Math.exp(-((i-r)**2)/(2*sg*sg));ks+=k[i]}for(let i=0;i<k.length;i++)k[i]/=ks;
+  const est=Float32Array.from(Y),bl=new Float32Array(n),tmp=new Float32Array(n),rat=new Float32Array(n),cor=new Float32Array(n);
+  const it=6+Math.round(6*t),amt=.5+.4*t;
+  for(let q=0;q<it;q++){
+    gauss(est,bl,tmp,W,H,k);
+    for(let i=0;i<n;i++)rat[i]=Y[i]/(bl[i]+1e-3);
+    gauss(rat,cor,tmp,W,H,k);
+    for(let i=0;i<n;i++){const v=est[i]*cor[i];est[i]=v<1?1:v>256?256:v}
+  }
+  for(let i=0;i<n;i++){const f=Y[i]+amt*(est[i]-Y[i]),m=f/Y[i];d[i*4]*=m;d[i*4+1]*=m;d[i*4+2]*=m}
+  x.putImageData(im,0,0);src=c;crop={x:0,y:0,w:W,h:H};
+}
+function clarity(c,x,y,w,h,a){
+  const t=document.createElement('canvas');t.width=Math.max(8,w>>4);t.height=Math.max(8,h>>4);
+  const tx=t.getContext('2d');tx.imageSmoothingQuality='high';tx.drawImage(c.canvas,x,y,w,h,0,0,t.width,t.height);
+  const u=document.createElement('canvas');u.width=w;u.height=h;
+  const ux=u.getContext('2d',{willReadFrequently:true});ux.imageSmoothingQuality='high';ux.drawImage(t,0,0,w,h);
+  const A=c.getImageData(x,y,w,h),B=ux.getImageData(0,0,w,h).data,s=A.data;
+  for(let i=0;i<s.length;i+=4)for(let k=0;k<3;k++)s[i+k]=s[i+k]+a*(s[i+k]-B[i+k]);
+  c.putImageData(A,x,y);
+}
+let origSrc=null,origCrop=null;
+$('ai').onclick=()=>{
+  const btn=$('ai');
+  if(prevS){Object.assign(S,prevS);prevS=null;if(origSrc){src=origSrc;crop=origCrop;origSrc=null}btn.textContent='\u2728 KI-Bearbeitung';render();tab('looks');return}
+  btn.textContent='Berechne Schärfe…';btn.disabled=true;
+  setTimeout(()=>{
+    try{
+      prevS={...S};origSrc=src;origCrop=crop;
+      const t=blurLevel();autoEnhance();deblur(t);
+      S.up=0;S.sharp=Math.round(20+25*t);
+      render();tab('looks');btn.textContent='\u21a9 Original';
+    }catch(e){if(origSrc){src=origSrc;crop=origCrop}prevS=null;origSrc=null;btn.textContent='\u2728 KI-Bearbeitung'}
+    btn.disabled=false;
+  },60);
+};
 mode('live');start();
 </script>
 </body>
