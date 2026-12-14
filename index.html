@@ -36,7 +36,8 @@ button{font:inherit;color:var(--fg);background:none;border:0;padding:10px 14px;b
 .sl{flex:1 0 100%;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--mut)}
 .sl span{width:76px}.sl input{flex:1;accent-color:var(--acc)}
 .pane.col{flex-direction:column;align-items:stretch;gap:6px;justify-content:flex-start;overflow-y:auto}
-#auto{position:absolute;display:none;border:2px dashed var(--acc);pointer-events:none;transition:all .35s}.cand{position:absolute;border:2px solid var(--acc);border-radius:2px}.cand b{position:absolute;top:-2px;left:-2px;background:var(--acc);color:#000;font-size:12px;padding:2px 7px}
+#auto{position:absolute;display:none;border:2px solid var(--acc);border-radius:4px;pointer-events:none;transition:all .35s}#auto::after{content:"Bestes Foto";position:absolute;top:-21px;left:-2px;background:var(--acc);color:#000;font-size:11px;padding:2px 7px;border-radius:3px}
+#cross{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;pointer-events:none;opacity:.85;background:linear-gradient(var(--acc),var(--acc)) center/2px 100% no-repeat,linear-gradient(var(--acc),var(--acc)) center/100% 2px no-repeat}.cand{position:absolute;border:2px solid var(--acc);border-radius:2px}.cand b{position:absolute;top:-2px;left:-2px;background:var(--acc);color:#000;font-size:12px;padding:2px 7px}
 .top{display:flex;justify-content:space-between;padding:8px 12px;background:var(--panel)}
 </style>
 </head>
@@ -46,7 +47,7 @@ button{font:inherit;color:var(--fg);background:none;border:0;padding:10px 14px;b
     <video id="vid" autoplay playsinline muted></video>
     <canvas id="still"></canvas>
     <canvas id="out"></canvas>
-    <div id="box"></div><div id="auto"></div>
+    <div id="box"></div><div id="auto"></div><div id="cross"></div>
     <div id="hint">Tippen, um eine Szene zu scannen</div>
     <div id="msg"><div id="msgt">Kamera nicht verfügbar.</div><button class="pill" id="cam">Kamera-App öffnen</button><button id="pick">Aus Galerie wählen</button></div>
   </div>
@@ -81,7 +82,7 @@ function mode(m){
   $('live').style.display=m==='live'?'flex':'none';
   $('sel').style.display=m==='sel'?'flex':'none';
   $('edit').style.display=m==='edit'?'block':'none';
-  box.style.display='none';$('auto').style.display='none';
+  box.style.display='none';$('auto').style.display='none';$('cross').style.display=m==='live'?'block':'none';
   document.querySelectorAll('.cand').forEach(e=>e.remove());
   hint.style.display=m==='edit'?'none':'block';
   hint.textContent=m==='live'?'Die App sucht das beste Motiv. Tippen zum Scannen.':'Das beste Foto ist markiert. Übernehmen oder eigenen Rahmen ziehen.';
@@ -94,7 +95,7 @@ function content(el,nw,nh){const q=el.getBoundingClientRect(),s=stage.getBoundin
 function place(div,r,el,nw,nh){const c=content(el,nw,nh);Object.assign(div.style,{display:'block',left:c.x+r.x*c.sc+'px',top:c.y+r.y*c.sc+'px',width:r.w*c.sc+'px',height:r.h*c.sc+'px'})}
 let best=null;
 function showCands(list){
-  best=list[0]||null;if(!best)return;
+  best=list[0]||null;if(!best||still.style.display!=='block')return;
   const d=document.createElement('div');d.className='cand';d.innerHTML='<b>Bestes Foto</b>';place(d,best,still,still.width,still.height);
   d.onclick=()=>{crop=best;openEdit()};stage.appendChild(d);
 }
@@ -133,14 +134,41 @@ function suggest(el,sw,sh){
     if(out.every(o=>{const iw=Math.min(o.x+o.w,c.x+c.w)-Math.max(o.x,c.x),ih=Math.min(o.y+o.h,c.y+c.h)-Math.max(o.y,c.y);return iw<=0||ih<=0||iw*ih/(c.w*c.h)<.4}))out.push(c)}
   return out.map(o=>({x:o.x/k,y:o.y/k,w:o.w/k,h:o.h/k}));
 }
-setInterval(()=>{
-  if(vid.style.display==='none'||!vid.videoWidth)return;
-  const s=suggest(vid,vid.videoWidth,vid.videoHeight)[0];if(s)place($('auto'),s,vid,vid.videoWidth,vid.videoHeight);
-},900);
+// Geführte Suche: bestes Motiv finden, Nutzer dorthin lenken, Zoom automatisch setzen
+async function setZoom(z){
+  try{const t=stream.getVideoTracks()[0],cp=t.getCapabilities?t.getCapabilities():{};
+    if(!cp.zoom)return false;
+    z=Math.max(cp.zoom.min,Math.min(cp.zoom.max,z));
+    await t.applyConstraints({advanced:[{zoom:z}]});return z;
+  }catch(e){return false}
+}
+let gd=null,stable=0,ready=false,zoomed=false,zbusy=false;
+setInterval(async()=>{
+  if(vid.style.display==='none'||!vid.videoWidth||busy||zbusy)return;
+  const vw=vid.videoWidth,vh=vid.videoHeight,s=suggest(vid,vw,vh)[0];if(!s)return;
+  if(gd){const mv=Math.hypot(s.x+s.w/2-gd.x-gd.w/2,s.y+s.h/2-gd.y-gd.h/2)/vw;
+    if(mv<.12){gd={x:(gd.x+s.x)/2,y:(gd.y+s.y)/2,w:(gd.w+s.w)/2,h:(gd.h+s.h)/2};stable++}else{gd=s;stable=0}}
+  else{gd=s;stable=0}
+  place($('auto'),gd,vid,vw,vh);
+  const dx=(gd.x+gd.w/2-vw/2)/vw,dy=(gd.y+gd.h/2-vh/2)/vh;
+  ready=false;let msg;
+  if(stable<2)msg='Suche dein bestes Foto…';
+  else if(Math.abs(dx)>.07||Math.abs(dy)>.07){
+    if(zoomed&&(Math.abs(dx)>.3||Math.abs(dy)>.3)){setZoom(1);zoomed=false}
+    msg=Math.abs(dx)>=Math.abs(dy)?(dx>0?'Schwenke nach rechts →':'← Schwenke nach links'):(dy>0?'Kippe nach unten ↓':'Kippe nach oben ↑');
+  }else{
+    const z=Math.min(vw/gd.w,vh/gd.h);
+    if(!zoomed&&z>1.2){zbusy=true;const r=await setZoom(z);zbusy=false;
+      if(r){zoomed=true;gd=null;stable=0;hint.textContent='Zoom '+r.toFixed(1)+'× wird eingestellt…';return}}
+    ready=true;msg='Bereit. Tippe auf den Auslöser.';
+  }
+  hint.textContent=msg;$('shot').style.borderColor=ready?'var(--acc)':'#fff';
+},650);
 function scan(){
   if(!vid.videoWidth){$('file2').click();return}
   if(night){nightShot();return}
-  nightFlag=false;setSrc(vid,vid.videoWidth,vid.videoHeight);
+  nightFlag=false;const guided=ready;setSrc(vid,vid.videoWidth,vid.videoHeight);
+  if(guided){const b=suggest(still,still.width,still.height)[0];if(b){crop=b;openEdit()}}
 }
 $('shot').onclick=scan;$('cancel').onclick=()=>mode('live');
 $('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';start()};
