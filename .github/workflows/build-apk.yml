@@ -14,10 +14,57 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - run: mkdir -p www && cp Index.html www/index.html
+      - run: mkdir -p www && cp index.html www/index.html
       - run: npm install
       - run: npx cap add android
-      - run: sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <application#' android/app/src/main/AndroidManifest.xml
+      - name: Kamera-Berechtigung eintragen
+        run: sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <application#' android/app/src/main/AndroidManifest.xml
+      - name: Speichern in die Galerie einbauen
+        run: |
+          sed -i 's/minSdkVersion = .*/minSdkVersion = 29/' android/variables.gradle
+          mkdir -p android/app/src/main/java/app/scenescan/camera
+          cat > android/app/src/main/java/app/scenescan/camera/MainActivity.java <<'EOF'
+          package app.scenescan.camera;
+
+          import android.content.ContentValues;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import com.getcapacitor.BridgeActivity;
+          import java.io.OutputStream;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              getBridge().getWebView().addJavascriptInterface(new Saver(), "AndroidSaver");
+            }
+
+            class Saver {
+              @JavascriptInterface
+              public boolean save(String base64, String name) {
+                try {
+                  byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                  ContentValues v = new ContentValues();
+                  v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+                  v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                  v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/SceneScan");
+                  Uri u = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                  if (u == null) return false;
+                  OutputStream o = getContentResolver().openOutputStream(u);
+                  o.write(data);
+                  o.close();
+                  return true;
+                } catch (Exception e) {
+                  return false;
+                }
+              }
+            }
+          }
+          EOF
       - run: npx cap sync android
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
