@@ -61,7 +61,7 @@ button{font:inherit;color:var(--fg);background:none;border:0;padding:10px 14px;b
   <div class="bar" id="live"><button id="gal">Galerie</button><button class="shutter" id="shot" aria-label="Scannen"></button><button id="flip">Wechseln</button></div>
   <div class="bar" id="sel" style="display:none"><button id="cancel">Abbrechen</button><button class="pill" id="ok">✓ Bestes Foto nehmen</button></div>
   <div id="edit">
-    <div class="tabs"><button class="on" data-t="looks">Looks</button><button data-t="adjust">Anpassen</button><button data-t="fx">Effekte</button><button data-t="frames">Rahmen</button></div>
+    <div class="tabs"><button class="on" data-t="looks">Looks</button><button data-t="adjust">Anpassen</button><button data-t="pro">Profi</button><button data-t="fx">Effekte</button><button data-t="frames">Rahmen</button></div>
     <div class="pane" id="pane"></div>
     <div class="top"><button id="back">Neu</button><button id="ai" style="border:1px solid var(--acc);color:var(--acc)">✨ KI-Bearbeitung</button><button class="pill" id="save">Speichern</button></div>
   </div>
@@ -73,7 +73,7 @@ button{font:inherit;color:var(--fg);background:none;border:0;padding:10px 14px;b
 const $=id=>document.getElementById(id);
 const vid=$('vid'),still=$('still'),out=$('out'),box=$('box'),hint=$('hint'),stage=$('stage');
 let stream=null,facing='environment',src=null,crop=null;
-const S={look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,clar:0,sh:0,gr:1,gb:1,up:0,frame:'none'};
+const S={look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,clar:0,sh:0,gr:1,gb:1,curve:0,vib:0,sp:0,dn:0,up:0,frame:'none'};
 const LOOKS=[['Original',''],['Cine','contrast(1.15) saturate(.85) hue-rotate(-10deg) sepia(.15)'],['Honey','sepia(.35) saturate(1.3) brightness(1.05)'],['Sienna','sepia(.5) contrast(1.1) saturate(.9)'],['Arc','hue-rotate(15deg) saturate(1.2) contrast(1.05) brightness(1.05)'],['Mono','grayscale(1) contrast(1.15)'],['Vivid','saturate(1.4) contrast(1.1)'],['Matte','contrast(.9) brightness(1.08) saturate(.85)'],['Noir','grayscale(1) contrast(1.4) brightness(.95)']];
 
 async function start(){
@@ -111,7 +111,7 @@ function showCands(list){
 }
 $('ok').onclick=()=>{if(best){crop=best;openEdit()}};
 // Motiv-Suche: Detail, Farbe und Drittel-Regel bewerten
-function suggest(el,sw,sh){
+function suggest(el,sw,sh,sc0){
   const k=Math.min(1,160/Math.max(sw,sh)),w=Math.round(sw*k),h=Math.round(sh*k);
   const c=document.createElement('canvas');c.width=w;c.height=h;
   const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,0,0,w,h);
@@ -127,7 +127,7 @@ function suggest(el,sw,sh){
   }
   const R=(T,x0,y0,x1,y1)=>T[y1*W1+x1]-T[y0*W1+x1]-T[y1*W1+x0]+T[y0*W1+x0];
   const gm=A[h*W1+w]/(w*h)+1e-6,cs=[];
-  for(const f of[.4,.5,.6,.7,.8,.9,1]){
+  for(const f of(sc0||[.4,.5,.6,.7,.8,.9,1])){
     const cw=Math.round(f*Math.min(w,h*.75)),ch=Math.round(cw*4/3);if(ch>h||cw<8)continue;
     for(let a=0;a<=8;a++)for(let b=0;b<=8;b++){
       const x0=Math.round((w-cw)*a/8),y0=Math.round((h-ch)*b/8),x1=x0+cw,y1=y0+ch;
@@ -218,7 +218,7 @@ stage.addEventListener('pointerup',()=>{
 
 // Editor
 function openEdit(){
-  Object.assign(S,{look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,clar:0,sh:0,gr:1,gb:1,up:0,frame:'none'});
+  Object.assign(S,{look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,clar:0,sh:0,gr:1,gb:1,curve:0,vib:0,sp:0,dn:0,up:0,frame:'none'});
   mode('edit');tab('looks');render();
 }
 function draw(ctx,W,H,sx,sy,sw,sh,f){
@@ -241,6 +241,7 @@ function doRender(){
   const f=`brightness(${S.b}%) contrast(${S.c}%) saturate(${S.s}%) ${LOOKS[S.look][1]}`;
   draw(c,W,H,crop.x,crop.y,crop.w,crop.h,f);
   if(S.sh>0||S.gr!==1||S.gb!==1)tone(c,pad,pad,W,H);
+  if(S.curve>0||S.vib>0||S.sp>0||S.dn>0)pro(c,pad,pad,W,H);
   if(S.sharp>0||S.up)sharpen(c,pad,pad,W,H,S.sharp/100+(S.up?.3:0));
   if(S.clar>0)clarity(c,pad,pad,W,H,S.clar/100*.8);
   if(S.vig>0){const g=c.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.75);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,`rgba(0,0,0,${S.vig/100})`);c.fillStyle=g;c.fillRect(0,0,W,H)}
@@ -269,6 +270,7 @@ function tab(t){
   }else{
     pane.className='pane col';
     pane.innerHTML=t==='adjust'?slider('Helligkeit','b',60,140)+slider('Kontrast','c',60,140)+slider('Sättigung','s',0,200)
+      :t==='pro'?slider('Kurve','curve',0,100)+slider('Dynamik','vib',0,100)+slider('Farbgebung','sp',0,100)+slider('Entrauschen','dn',0,100)
       :t==='fx'?slider('Schatten','sh',0,100)+slider('Klarheit','clar',0,100)+slider('Schärfe','sharp',0,100)+slider('Upscaling 2×','up',0,1)+slider('Körnung','grain',0,100)+slider('Vignette','vig',0,100)
       :`<div style="display:flex;gap:10px">${[['none','Ohne'],['white','Weiß'],['black','Schwarz']].map(f=>`<button class="${S.frame===f[0]?'pill':''}" data-f="${f[0]}">${f[1]}</button>`).join('')}</div>`;
     pane.querySelectorAll('input').forEach(i=>i.oninput=()=>{S[i.dataset.k]=+i.value;render()});
@@ -337,7 +339,7 @@ $('night').onclick=async()=>{
     if(cp.exposureMode&&cp.exposureMode.includes('continuous'))adv.exposureMode='continuous';
     await t.applyConstraints({advanced:[adv]});}catch(e){}
 };
-async function nightShot(){
+async function nightShotOld(){
   if(busy)return;busy=true;
   const N=8,k=Math.min(1,2560/Math.max(vid.videoWidth,vid.videoHeight)),w=Math.round(vid.videoWidth*k),h=Math.round(vid.videoHeight*k);
   const c=document.createElement('canvas');c.width=w;c.height=h;
@@ -359,7 +361,7 @@ async function nightShot(){
   for(let i=0,j=0;i<od.length;i+=4,j+=3){od[i]=lut[(sum[j]/N)|0];od[i+1]=lut[(sum[j+1]/N)|0];od[i+2]=lut[(sum[j+2]/N)|0];od[i+3]=255}
   x.putImageData(o,0,0);nightFlag=true;busy=false;setSrc(c,w,h);
 }
-const _oe2=openEdit;openEdit=function(){_oe2();if(nightFlag){S.look=1;S.sharp=35;S.vig=22;S.s=112;render();tab('looks')}};
+const _oe2=openEdit;openEdit=function(){_oe2();if(nightFlag){S.look=0;S.sharp=35;S.vig=18;S.s=108;S.curve=35;S.sp=35;S.dn=60;S.sh=30;render();tab('looks')}};
 // Echtes Schärfen: Richardson-Lucy-Entfaltung mit geschätzter Unschärfe, nur auf der Helligkeit
 function gauss(a,dst,tmp,w,h,k){
   const r=(k.length-1)>>1;
@@ -404,7 +406,7 @@ $('ai').onclick=()=>{
     try{
       prevS={...S};origSrc=src;origCrop=crop;
       const t=blurLevel();autoEnhance();wbAuto();deblur(t);
-      S.up=0;S.sharp=Math.round(20+25*t);S.sh=35;
+      S.up=0;S.sharp=Math.round(20+25*t);S.sh=35;proAuto();
       render();tab('looks');btn.textContent='\u21a9 Original';
     }catch(e){if(origSrc){src=origSrc;crop=origCrop}prevS=null;origSrc=null;btn.textContent='\u2728 KI-Bearbeitung'}
     btn.disabled=false;
@@ -472,7 +474,7 @@ function personCrop(f,vw,vh){
 async function findTarget(){
   const vw=vid.videoWidth,vh=vid.videoHeight;
   if(person){const f=await faceRect();if(f)return personCrop(f,vw,vh)}
-  return suggest(vid,vw,vh)[0];
+  return suggest(vid,vw,vh,[.2,.26,.33,.42])[0];
 }
 function focusOn(r){
   try{const t=stream.getVideoTracks()[0],vw=vid.videoWidth,vh=vid.videoHeight;
@@ -517,7 +519,7 @@ async function adjust(F,vw,vh){
   for(let j=0;j<h0;j+=2)for(let i=0;i<w0;i+=2){m+=F.g[Math.min(F.h-1,y0+j)*F.w+Math.min(F.w-1,x0+i)];n++}
   await setExposure(m/Math.max(n,1));
   if(!zoomed){
-    const z=Math.min(vw/gd.w,vh/gd.h);zoomed=true;
+    const z=Math.min(2.5,vw/gd.w,vh/gd.h);zoomed=true;
     if(z>1.2){const r=await setZoom(z);if(r){await sleep(800);const t=await findTarget();if(t)relock(t)}}
   }
   await sleep(300);
@@ -558,7 +560,9 @@ async function shootBest(){
     if(v>bs){bs=v;still.width=vw;still.height=vh;still.getContext('2d').drawImage(tmp,0,0)}
     await sleep(90);
   }
-  busy=false;src=still;crop={x:r.x,y:r.y,w:r.w,h:r.h};
+  busy=false;src=still;
+  const cw=Math.min(vw*.92,vh*.92*.75),ch=cw*4/3,ccx=r.x+r.w/2,ccy=r.y+r.h/2;
+  crop={x:Math.max(0,Math.min(vw-cw,ccx-cw/2)),y:Math.max(0,Math.min(vh-ch,ccy-ch/2)),w:cw,h:ch};
   if(navigator.vibrate)navigator.vibrate(40);
   openEdit();
 }
@@ -581,12 +585,112 @@ function wbAuto(){
 let held=null;
 out.addEventListener('pointerdown',()=>{
   if(out.style.display==='none'||held)return;
-  held={...S,src,crop};Object.assign(S,{look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,clar:0,sh:0,gr:1,gb:1,up:0});
+  held={...S,src,crop};Object.assign(S,{look:0,b:100,c:100,s:100,grain:0,vig:0,sharp:0,clar:0,sh:0,gr:1,gb:1,curve:0,vib:0,sp:0,dn:0,up:0});
   if(origSrc){src=origSrc;crop=origCrop}doRender();
 });
 const endHold=()=>{if(!held)return;const h=held;held=null;src=h.src;crop=h.crop;delete h.src;delete h.crop;Object.assign(S,h);doRender()};
 out.addEventListener('pointerup',endHold);out.addEventListener('pointercancel',endHold);out.addEventListener('pointerleave',endHold);
 const _oe3=openEdit;openEdit=function(){_oe3();if(!toast.shown){toast.shown=1;toast('Bild gedrückt halten = Original ansehen')}};
+// ===== Nachtmodus mit Bewegungsausgleich: Bilder ausrichten, unscharfe aussortieren, dann mitteln =====
+async function nightShot(){
+  if(busy)return;busy=true;
+  const N=8,k=Math.min(1,2048/Math.max(vid.videoWidth,vid.videoHeight)),w=Math.round(vid.videoWidth*k),h=Math.round(vid.videoHeight*k);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});
+  const sw=200,ks=sw/w,sh=Math.round(h*ks),sc=document.createElement('canvas');sc.width=sw;sc.height=sh;
+  const sx=sc.getContext('2d',{willReadFrequently:true}),fr=[];
+  for(let n=0;n<N;n++){
+    hint.style.display='block';hint.textContent='Nacht: Halte still… '+(n+1)+'/'+N;
+    x.drawImage(vid,0,0,w,h);const f={d:x.getImageData(0,0,w,h).data};
+    sx.drawImage(c,0,0,sw,sh);const sd=sx.getImageData(0,0,sw,sh).data,g=new Float32Array(sw*sh);
+    for(let i=0;i<sw*sh;i++)g[i]=.3*sd[i*4]+.59*sd[i*4+1]+.11*sd[i*4+2];
+    let s=0,s2=0,cn=0;
+    for(let j=1;j<sh-1;j++)for(let i=1;i<sw-1;i++){const p=j*sw+i,l=4*g[p]-g[p-1]-g[p+1]-g[p-sw]-g[p+sw];s+=l;s2+=l*l;cn++}
+    f.g=g;f.sh=s2/cn-(s/cn)*(s/cn);fr.push(f);
+    await sleep(120);
+  }
+  hint.textContent='Nacht: Bilder werden ausgerichtet…';await sleep(30);
+  const ref=fr.reduce((a,b)=>b.sh>a.sh?b:a);
+  const tw=Math.round(sw*.6),th=Math.round(sh*.6),tx=((sw-tw)/2)|0,ty=((sh-th)/2)|0,tg=new Float32Array(tw*th);let tm=0;
+  for(let j=0;j<th;j++)for(let i=0;i<tw;i++){const v=ref.g[(ty+j)*sw+tx+i];tg[j*tw+i]=v;tm+=v}
+  const T={g:tg,tw,th,m:tm/(tw*th)},use=[];
+  const half=d=>{const w2=w>>1,h2=h>>1,g=new Float32Array(w2*h2);
+    for(let j=0;j<h2;j++)for(let i=0;i<w2;i++){const p=(j*2*w+i*2)*4;g[j*w2+i]=.3*d[p]+.59*d[p+1]+.11*d[p+2]}
+    return{g,w:w2,h:h2}};
+  const RH=half(ref.d),tw2=Math.round(RH.w*.6),th2=Math.round(RH.h*.6),tx2=((RH.w-tw2)/2)|0,ty2=((RH.h-th2)/2)|0,tg2=new Float32Array(tw2*th2);let tm2=0;
+  for(let j=0;j<th2;j++)for(let i=0;i<tw2;i++){const v=RH.g[(ty2+j)*RH.w+tx2+i];tg2[j*tw2+i]=v;tm2+=v}
+  const T2={g:tg2,tw:tw2,th:th2,m:tm2/(tw2*th2)};
+  for(const f of fr){
+    if(f===ref){f.dx=0;f.dy=0;use.push(f);continue}
+    if(f.sh<ref.sh*.55)continue;
+    const m1=matchF({g:f.g,w:sw,h:sh},T,tx,ty,6,2);
+    const m2=matchF(half(f.d),T2,tx2+Math.round((m1.x-tx)/ks/2),ty2+Math.round((m1.y-ty)/ks/2),6,3);
+    if(m2.s>20)continue;
+    f.dx=(m2.x-tx2)*2;f.dy=(m2.y-ty2)*2;use.push(f);
+    await sleep(0);
+  }
+  const sum=new Uint16Array(w*h*3),cnt=new Uint8Array(w*h);
+  for(const f of use){const d=f.d,dx=f.dx,dy=f.dy;
+    for(let j=0;j<h;j++){const sj=j+dy;if(sj<0||sj>=h)continue;
+      for(let i=0;i<w;i++){const si=i+dx;if(si<0||si>=w)continue;
+        const p=(sj*w+si)*4,q=j*w+i;sum[q*3]+=d[p];sum[q*3+1]+=d[p+1];sum[q*3+2]+=d[p+2];cnt[q]++}}}
+  const av=new Uint8ClampedArray(w*h*3);
+  for(let q=0;q<w*h;q++){const n=cnt[q]||1;av[q*3]=sum[q*3]/n;av[q*3+1]=sum[q*3+1]/n;av[q*3+2]=sum[q*3+2]/n}
+  const hist=new Uint32Array(256);let L=0,c2=0;
+  for(let j=0;j<av.length;j+=48){const l=Math.round(.3*av[j]+.59*av[j+1]+.11*av[j+2]);hist[l]++;L+=l;c2++}
+  const pc=p=>{let a=0;for(let i=0;i<256;i++){a+=hist[i];if(a>=c2*p)return i}return 255};
+  const lo=pc(.01),hi=Math.max(pc(.995),lo+40),mean=Math.max(L/c2,8),norm=Math.max((mean-lo)/(hi-lo),.02);
+  const gm=Math.min(1,Math.max(.4,Math.log(.42)/Math.log(Math.min(norm,.99))));
+  const lut=new Uint8ClampedArray(256);
+  for(let v=0;v<256;v++)lut[v]=255*Math.pow(Math.min(1,Math.max(0,(v-lo)/(hi-lo))),gm);
+  const o=x.createImageData(w,h),od=o.data;
+  for(let i=0,j=0;i<od.length;i+=4,j+=3){od[i]=lut[av[j]];od[i+1]=lut[av[j+1]];od[i+2]=lut[av[j+2]];od[i+3]=255}
+  x.putImageData(o,0,0);nightFlag=true;busy=false;setSrc(c,w,h);
+  toast(use.length>1?use.length+' von '+N+' Bildern genutzt':'Zu viel Bewegung: bestes Einzelbild genommen');
+}
+// ===== Profi-Entwicklung: Chroma-Entrauschen, S-Kurve, Dynamik, Farbgebung (kühle Schatten, warme Lichter) =====
+function pro(c,x,y,w,h){
+  const im=c.getImageData(x,y,w,h),d=im.data;let B=null;
+  if(S.dn>0){
+    const t=document.createElement('canvas');t.width=Math.max(8,w>>2);t.height=Math.max(8,h>>2);
+    const tx=t.getContext('2d');tx.imageSmoothingQuality='high';tx.drawImage(c.canvas,x,y,w,h,0,0,t.width,t.height);
+    const u=document.createElement('canvas');u.width=w;u.height=h;
+    const ux=u.getContext('2d',{willReadFrequently:true});ux.imageSmoothingQuality='high';ux.drawImage(t,0,0,w,h);
+    B=ux.getImageData(0,0,w,h).data;
+  }
+  const cv=S.curve/100,vb=S.vib/100,sp=S.sp/100,dn=S.dn/100,curve=new Float32Array(256);
+  for(let v=0;v<256;v++){const t=v/255,s=t*t*(3-2*t);curve[v]=(t+(s-t)*cv*.9)*255}
+  for(let i=0;i<d.length;i+=4){
+    let r=d[i],g=d[i+1],b=d[i+2];const Y=.299*r+.587*g+.114*b;
+    if(B){const By=.299*B[i]+.587*B[i+1]+.114*B[i+2];
+      r=Y+(B[i]-By)*dn+(r-Y)*(1-dn);g=Y+(B[i+1]-By)*dn+(g-Y)*(1-dn);b=Y+(B[i+2]-By)*dn+(b-Y)*(1-dn)}
+    const Y2=curve[Y|0],m=Y>2?Math.min(2.2,Y2/Y):1;
+    r*=m;g*=m;b*=m;
+    if(vb){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),s=mx?(mx-mn)/mx:0,k2=1+vb*.6*(1-s),Yn=.299*r+.587*g+.114*b;
+      r=Yn+(r-Yn)*k2;g=Yn+(g-Yn)*k2;b=Yn+(b-Yn)*k2}
+    if(sp){const l=Y2/255,sh=(1-l)*(1-l),hi=l*l;
+      r+=sp*(8*hi-3*sh);g+=sp*1.5*sh;b+=sp*(8*sh-6*hi)}
+    d[i]=r;d[i+1]=g;d[i+2]=b;
+  }
+  c.putImageData(im,x,y);
+}
+// Lückenloser Mustervergleich (Schritt 1 Pixel) für die Bildausrichtung
+function matchF(F,T,cx,cy,R,st){
+  const tw=T.tw,th=T.th;let best=1e9,bx=cx,by=cy;
+  for(let py=cy-R;py<=cy+R;py++)for(let px=cx-R;px<=cx+R;px++){
+    if(px<0||py<0||px+tw>F.w||py+th>F.h)continue;
+    let m=0,n=0;
+    for(let j=0;j<th;j+=st)for(let i=0;i<tw;i+=st){m+=F.g[(py+j)*F.w+px+i];n++}
+    m/=n;let s=0;
+    for(let j=0;j<th;j+=st)for(let i=0;i<tw;i+=st)s+=Math.abs(F.g[(py+j)*F.w+px+i]-m-(T.g[j*tw+i]-T.m));
+    s/=n;if(s<best){best=s;bx=px;by=py}
+  }
+  return{x:bx,y:by,s:best};
+}
+function proAuto(){
+  const a=analyze(),dark=a.mean<85||nightFlag;
+  S.curve=dark?45:40;S.vib=35;S.sp=dark?45:28;S.dn=dark?80:(a.mean<110?30:0);
+  if(dark){S.sh=45;S.clar=40;S.vig=22}
+}
 mode('live');start();
 </script>
 </body>
